@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ボイスレコーダー (完全版)</title>
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Sharp" rel="stylesheet">
+    <script src="https://unpkg.com/wavesurfer.js"></script>
+    <script src="https://unpkg.com/wavesurfer.js/dist/plugin/wavesurfer.regions.min.js"></script>
+
+    <style>
+        /* ここからCSS */
+        :root {
+            --bg-color: #f0f2f5;
+            --sidebar-bg: #ffffff;
+            --content-bg: #ffffff;
+            --text-color: #333333;
+            --primary-color: #4285f4;
+            --border-color: #e0e0e0;
+            --hover-bg: #e8f0fe;
+            --disabled-color: #bdc1c6;
+            --wave-bg-color: var(--bg-color);
+            --wave-progress-color: #a0c3ff;
+            --wave-cursor-color: var(--primary-color);
+            --region-bg-color: rgba(66, 133, 244, 0.1);
+        }
+
+        [data-theme="dark"] {
+            --bg-color: #202124;
+            --sidebar-bg: #2d2e30;
+            --content-bg: #2d2e30;
+            --text-color: #e8eaed;
+            --primary-color: #8ab4f8;
+            --border-color: #5f6368;
+            --hover-bg: #3c4043;
+            --disabled-color: #5f6368;
+            --wave-bg-color: #3c4043;
+            --wave-progress-color: #4d6a9b;
+            --wave-cursor-color: var(--primary-color);
+            --region-bg-color: rgba(138, 180, 248, 0.1);
+        }
+
+        body {
+            margin: 0;
+            font-family: 'Roboto', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            transition: background-color 0.3s, color 0.3s;
+        }
+        /* スクロールバーのスタイル */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: var(--bg-color); }
+        ::-webkit-scrollbar-thumb { background: var(--disabled-color); border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #888; }
+
+
+        .app-container { display: flex; height: 100vh; }
+        .sidebar {
+            width: 240px;
+            background-color: var(--sidebar-bg);
+            border-right: 1px solid var(--border-color);
+            transition: width 0.3s ease, padding 0.3s ease;
+            padding: 1rem 0;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .sidebar.collapsed { width: 60px; }
+        .sidebar.collapsed .sidebar-header { justify-content: center; }
+        .sidebar.collapsed .nav-text { display: none; }
+        .sidebar-header { padding: 0 1rem; margin-bottom: 1rem; display: flex; align-items: center; }
+        .sidebar-nav { display: flex; flex-direction: column; }
+        .nav-item { display: flex; align-items: center; padding: 1rem; margin: 0 0.5rem; color: var(--text-color); text-decoration: none; gap: 1.5rem; border-radius: 8px; }
+        .nav-item:hover { background-color: var(--hover-bg); }
+        .nav-item.active { background-color: var(--hover-bg); color: var(--primary-color); }
+        .nav-item .material-icons-sharp { font-size: 24px; }
+
+        .main-content { flex-grow: 1; padding: 2rem; overflow-y: auto; }
+        .view { display: none; }
+        .view.active { display: block; }
+
+        .recorder-wrapper, .list-wrapper {
+            background-color: var(--content-bg);
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+            margin-bottom: 2rem;
+        }
+        .recorder-wrapper { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+
+        .record-button { width: 80px; height: 80px; border-radius: 50%; border: none; background-color: var(--primary-color); color: white; cursor: pointer; display: flex; justify-content: center; align-items: center; transition: background-color 0.3s, transform 0.2s; }
+        .record-button:hover { transform: scale(1.05); }
+        .record-button.recording { background-color: #ea4335; }
+        .record-button .material-icons-sharp { font-size: 40px; }
+
+        .icon-button { background: none; border: none; color: var(--text-color); cursor: pointer; padding: 8px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+        .icon-button:hover { background-color: var(--hover-bg); }
+
+        #waveform-canvas { background-color: var(--bg-color); border-radius: 8px; margin-bottom: 1rem; width: 100%; max-width: 600px; height: 150px; }
+        .timer { font-size: 2rem; margin-bottom: 1rem; font-variant-numeric: tabular-nums; }
+
+        .item-list { list-style: none; padding: 0; margin: 0; }
+        .item-list li {
+            background-color: var(--bg-color);
+            padding: 1rem;
+            border-radius: 8px;
+            margin-bottom: 0.5rem;
+            transition: background-color 0.2s;
+            overflow: hidden;
+        }
+        .item-list li.now-playing { background-color: var(--hover-bg); }
+        .item-main { display: flex; justify-content: space-between; align-items: center; cursor: pointer; }
+        .item-info { display: flex; flex-direction: column; }
+        .item-name { font-weight: 500; }
+        .item-meta { font-size: 0.85rem; color: #888; }
+        .item-actions button { background: none; border: none; color: var(--text-color); cursor: pointer; padding: 8px; border-radius: 50%; }
+        .item-actions button:hover { background-color: var(--hover-bg); }
+
+        /* シークバー */
+        .playback-controls {
+            display: none;
+            padding-top: 1rem;
+        }
+        .item-list li.now-playing .playback-controls {
+            display: block;
+        }
+        .seek-bar { width: 100%; -webkit-appearance: none; appearance: none; height: 4px; background: var(--disabled-color); border-radius: 2px; outline: none; }
+        .seek-bar::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; background: var(--primary-color); cursor: pointer; border-radius: 50%; }
+        .time-display { display: flex; justify-content: space-between; font-size: 0.8rem; margin-top: 0.5rem; color: #888; }
+
+        .setting-item { display: flex; justify-content: space-between; align-items: center; padding: 1rem; background-color: var(--content-bg); border-radius: 8px; }
+        .toggle-switch { position: relative; display: inline-block; width: 50px; height: 28px; }
+        .toggle-switch input { opacity: 0; width: 0; height: 0; }
+        .toggle-switch label { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #ccc; transition: .4s; border-radius: 34px; }
+        .toggle-switch label:before { position: absolute; content: ""; height: 20px; width: 20px; left: 4px; bottom: 4px; background-color: white; transition: .4s; border-radius: 50%; }
+        input:checked + label { background-color: var(--primary-color); }
+        input:checked + label:before { transform: translateX(22px); }
+
+        /* 編集モーダル */
+        .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(0, 0, 0, 0.6); display: none; justify-content: center; align-items: center; z-index: 1000; }
+        .modal-overlay.visible { display: flex; }
+        .modal-content { background-color: var(--content-bg); padding: 2rem; border-radius: 12px; width: 90%; max-width: 800px; box-shadow: 0 5px 20px rgba(0,0,0,0.2); }
+        #editor-waveform { margin-bottom: 1rem; }
+        .modal-actions { display: flex; justify-content: flex-end; gap: 1rem; margin-top: 1rem; }
+        .modal-button { padding: 0.75rem 1.5rem; border: none; border-radius: 8px; cursor: pointer; font-weight: 500; }
+        .primary-button { background-color: var(--primary-color); color: white; }
+        .secondary-button { background-color: var(--hover-bg); color: var(--text-color); }
+    </style>
+</head>
+<body>
+    <div class="app-container">
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-header">
+                <button id="menu-toggle" class="icon-button"><span class="material-icons-sharp">menu</span></button>
+            </div>
+            <nav class="sidebar-nav">
+                <a href="#" class="nav-item active" data-view="recorder-view"><span class="material-icons-sharp">mic</span><span class="nav-text">録音</span></a>
+                <a href="#" class="nav-item" data-view="trash-view"><span class="material-icons-sharp">delete</span><span class="nav-text">ゴミ箱</span></a>
+                <a href="#" class="nav-item" data-view="settings-view"><span class="material-icons-sharp">settings</span><span class="nav-text">設定</span></a>
+            </nav>
+        </aside>
+
+        <main class="main-content">
+            <div id="recorder-view" class="view active">
+                <div class="recorder-wrapper">
+                    <canvas id="waveform-canvas"></canvas>
+                    <div id="timer" class="timer">00:00.00</div>
+                    <button id="record-btn" class="record-button"><span class="material-icons-sharp">mic</span></button>
+                </div>
+                <div class="list-wrapper"><h2>録音リスト</h2><ul id="recording-list" class="item-list"></ul></div>
+            </div>
+            <div id="trash-view" class="view">
+                <div class="list-wrapper">
+                    <h2>ゴミ箱</h2>
+                    <p>削除した録音は30日間ここに保管されます。</p>
+                    <button id="empty-trash-btn">ゴミ箱を空にする</button>
+                    <ul id="trash-list" class="item-list"></ul>
+                </div>
+            </div>
+            <div id="settings-view" class="view">
+                <h2>設定</h2>
+                <div class="setting-item"><span>ダークモード</span><div class="toggle-switch"><input type="checkbox" id="theme-toggle"><label for="theme-toggle"></label></div></div>
+            </div>
+        </main>
+    </div>
+
+    <div class="modal-overlay" id="editor-modal">
+        <div class="modal-content">
+            <h2>録音を編集</h2>
+            <div id="editor-waveform"></div>
+            <div class="modal-actions">
+                <button id="editor-cancel" class="modal-button secondary-button">キャンセル</button>
+                <button id="editor-preview" class="modal-button secondary-button">プレビュー</button>
+                <button id="editor-save" class="modal-button primary-button">保存</button>
+            </div>
+        </div>
+    </div>
+    
+    <audio id="audio-player" style="display:none;"></audio>
+
+    <script>
+    // ここからJavaScript
+    document.addEventListener('DOMContentLoaded', () => {
+        // --- DOM要素 ---
+        const getEl = (id) => document.getElementById(id);
+        const recordBtn = getEl('record-btn'), timerEl = getEl('timer'), recordingList = getEl('recording-list'), trashList = getEl('trash-list'), audioPlayer = getEl('audio-player'), canvas = getEl('waveform-canvas'), themeToggle = getEl('theme-toggle'), menuToggle = getEl('menu-toggle'), sidebar = getEl('sidebar'), emptyTrashBtn = getEl('empty-trash-btn'), editorModal = getEl('editor-modal'), editorWaveformEl = getEl('editor-waveform'), editorCancelBtn = getEl('editor-cancel'), editorPreviewBtn = getEl('editor-preview'), editorSaveBtn = getEl('editor-save');
+        const navItems = document.querySelectorAll('.nav-item'), views = document.querySelectorAll('.view');
+        const canvasCtx = canvas.getContext('2d');
+        
+        // --- 状態変数 ---
+        let mediaRecorder, audioChunks = [], isRecording = false, timerInterval, startTime;
+        let liveAudioContext, liveAnalyser, liveSource, liveDataArray, liveAnimFrameId;
+        let currentlyPlaying = { li: null, id: null, base64: null };
+        let wavesurfer;
+        let editingRecordingId = null;
+
+        // --- 録音処理 ---
+        async function startRecording() {
+            if (!navigator.mediaDevices?.getUserMedia) {
+                alert('マイク録音に非対応のブラウザです。');
+                return;
+            }
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                liveAudioContext = new (window.AudioContext || window.webkitAudioContext)();
+                liveAnalyser = liveAudioContext.createAnalyser();
+                liveSource = liveAudioContext.createMediaStreamSource(stream);
+                liveSource.connect(liveAnalyser);
+                liveAnalyser.fftSize = 2048;
+                liveDataArray = new Uint8Array(liveAnalyser.frequencyBinCount);
+                
+                mediaRecorder = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' });
+                mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+                mediaRecorder.onstop = () => {
+                    const audioBlob = new Blob(audioChunks, { type: 'audio/webm;codecs=opus' });
+                    saveRecording(audioBlob);
+                    audioChunks = [];
+                    stream.getTracks().forEach(track => track.stop());
+                    if (liveAudioContext.state !== 'closed') liveAudioContext.close();
+                };
+                
+                audioChunks = [];
+                mediaRecorder.start();
+                isRecording = true;
+                recordBtn.classList.add('recording');
+                recordBtn.querySelector('.material-icons-sharp').textContent = 'stop';
+                
+                startTimer();
+                drawLiveWaveform();
+            } catch (err) {
+                alert('マイクへのアクセスが拒否されました。設定を確認してください。');
+                console.error(err);
+            }
+        }
+        function stopRecording() {
+            mediaRecorder.stop();
+            isRecording = false;
+            recordBtn.classList.remove('recording');
+            recordBtn.querySelector('.material-icons-sharp').textContent = 'mic';
+            stopTimer();
+            if (liveAnimFrameId) cancelAnimationFrame(liveAnimFrameId);
+            clearCanvas(canvasCtx, canvas);
+        }
+        recordBtn.addEventListener('click', () => isRecording ? stopRecording() : startRecording());
+
+        // --- タイマーと波形描画 ---
+        function startTimer() {
+            startTime = Date.now();
+            timerInterval = setInterval(() => timerEl.textContent = formatTime(Date.now() - startTime), 100);
+        }
+        function stopTimer() { clearInterval(timerInterval); }
+        function formatTime(ms, showHundredths = true) {
+            const totalSeconds = Math.floor(ms / 1000);
+            const minutes = Math.floor(totalSeconds / 60);
+            const seconds = totalSeconds % 60;
+            if (!showHundredths) return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+            const hundredths = Math.floor((ms % 1000) / 10);
+            return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(hundredths).padStart(2, '0')}`;
+        }
+        function drawLiveWaveform() {
+            liveAnimFrameId = requestAnimationFrame(drawLiveWaveform);
+            liveAnalyser.getByteTimeDomainData(liveDataArray);
+            drawWaveformOnCanvas(canvasCtx, canvas, liveDataArray, liveAnalyser.frequencyBinCount);
+        }
+        function drawWaveformOnCanvas(ctx, canvasEl, dataArray, bufferLength) {
+            ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--bg-color');
+            ctx.fillRect(0, 0, canvasEl.width, canvasEl.height);
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--primary-color');
+            ctx.beginPath();
+            const sliceWidth = canvasEl.width * 1.0 / bufferLength;
+            let x = 0;
+            for (let i = 0; i < bufferLength; i++) {
+                const v = dataArray[i] / 128.0;
+                const y = v * canvasEl.height / 2;
+                if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+                x += sliceWidth;
+            }
+            ctx.lineTo(canvasEl.width, canvasEl.height / 2);
+            ctx.stroke();
+        }
+        function clearCanvas(ctx, canvasEl) {
+            ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--bg-color');
+            ctx.fillRect(0, 0, canvasEl.width, canvasEl.height);
+        }
+
+        // --- データ永続化 (localStorage) ---
+        const getFromStorage = key => JSON.parse(localStorage.getItem(key) || '[]');
+        const saveToStorage = (key, data) => localStorage.setItem(key, JSON.stringify(data));
+        
+        function saveRecording(blob) {
+            const reader = new FileReader();
+            reader.onloadend = () => {
+                const recordings = getFromStorage('voiceRecordings');
+                const newRec = {
+                    id: Date.now(),
+                    name: `録音 ${new Date().toLocaleString('ja-JP')}`,
+                    data: reader.result,
+                    duration: timerEl.textContent,
+                    date: new Date().toISOString()
+                };
+                recordings.push(newRec);
+                saveToStorage('voiceRecordings', recordings);
+                loadRecordings();
+            };
+            reader.readAsDataURL(blob);
+        }
+
+        // --- リスト表示 ---
+        function loadAllLists() { loadRecordings(); loadTrash(); }
+        const loadRecordings = () => renderList(recordingList, getFromStorage('voiceRecordings').sort((a,b) => b.id - a.id), 'recording');
+        const loadTrash = () => renderList(trashList, getFromStorage('voiceTrash').sort((a,b) => b.deletedAt - a.deletedAt), 'trash');
+        
+        function renderList(ulElement, items, type) {
+            ulElement.innerHTML = '';
+            items.forEach(item => ulElement.appendChild(createListItem(item, type)));
+        }
+
+        function createListItem(item, type) {
+            const li = document.createElement('li');
+            li.dataset.id = item.id;
+            const itemDate = new Date(item.date);
+            li.innerHTML = `
+                <div class="item-main">
+                    <div class="item-info">
+                        <span class="item-name">${item.name}</span>
+                        <span class="item-meta">${itemDate.toLocaleDateString()} ${itemDate.toLocaleTimeString()} | ${item.duration}</span>
+                    </div>
+                    <div class="item-actions">
+                        <button class="play-btn" title="再生"><span class="material-icons-sharp">play_arrow</span></button>
+                        ${type === 'recording' ? `
+                            <button class="edit-btn" title="編集"><span class="material-icons-sharp">edit</span></button>
+                            <button class="delete-btn" title="削除"><span class="material-icons-sharp">delete</span></button>
+                            <button class="download-btn" title="ダウンロード"><span class="material-icons-sharp">download</span></button>
+                        ` : `
+                            <button class="restore-btn" title="復元"><span class="material-icons-sharp">restore_from_trash</span></button>
+                            <button class="delete-forever-btn" title="完全に削除"><span class="material-icons-sharp">delete_forever</span></button>
+                        `}
+                    </div>
+                </div>
+                <div class="playback-controls">
+                    <input type="range" class="seek-bar" value="0" step="0.1">
+                    <div class="time-display">
+                        <span class="current-time">00:00</span>
+                        <span class="total-duration">00:00</span>
+                    </div>
+                </div>`;
+
+            // イベントリスナー設定
+            const playBtn = li.querySelector('.play-btn');
+            playBtn.addEventListener('click', e => {
+                e.stopPropagation();
+                if (currentlyPlaying.id === item.id && !audioPlayer.paused) {
+                    pausePlayback();
+                } else {
+                    startPlayback(li, item);
+                }
+            });
+
+            if (type === 'recording') {
+                li.querySelector('.edit-btn').addEventListener('click', e => { e.stopPropagation(); openEditor(item); });
+                li.querySelector('.delete-btn').addEventListener('click', e => { e.stopPropagation(); confirmAction('この録音をゴミ箱に移動しますか？', () => moveToTrash(item.id)); });
+                li.querySelector('.download-btn').addEventListener('click', e => { e.stopPropagation(); downloadRecording(item.data, item.name); });
+            } else { // trash
+                li.querySelector('.restore-btn').addEventListener('click', e => { e.stopPropagation(); restoreFromTrash(item.id); });
+                li.querySelector('.delete-forever-btn').addEventListener('click', e => { e.stopPropagation(); confirmAction('この録音を完全に削除しますか？元に戻せません。', () => deleteForever(item.id)); });
+            }
+            return li;
+        }
+
+        // --- 再生処理 ---
+        function startPlayback(li, item) {
+            resetCurrentPlaybackUI();
+            currentlyPlaying = { li, id: item.id, base64: item.data };
+            
+            li.classList.add('now-playing');
+            li.querySelector('.play-btn .material-icons-sharp').textContent = 'pause';
+            audioPlayer.src = item.data;
+            audioPlayer.play();
+        }
+        function pausePlayback() {
+            audioPlayer.pause();
+        }
+        function resetCurrentPlaybackUI() {
+            if (currentlyPlaying.li) {
+                currentlyPlaying.li.classList.remove('now-playing');
+                currentlyPlaying.li.querySelector('.play-btn .material-icons-sharp').textContent = 'play_arrow';
+            }
+        }
+        audioPlayer.addEventListener('pause', () => {
+            if (currentlyPlaying.li) {
+                currentlyPlaying.li.querySelector('.play-btn .material-icons-sharp').textContent = 'play_arrow';
+            }
+        });
+        audioPlayer.addEventListener('play', () => {
+            if (currentlyPlaying.li) {
+                currentlyPlaying.li.querySelector('.play-btn .material-icons-sharp').textContent = 'pause';
+            }
+        });
+        audioPlayer.addEventListener('ended', resetCurrentPlaybackUI);
+        audioPlayer.addEventListener('loadedmetadata', () => {
+            if (currentlyPlaying.li) {
+                const seekBar = currentlyPlaying.li.querySelector('.seek-bar');
+                const totalDurationEl = currentlyPlaying.li.querySelector('.total-duration');
+                seekBar.max = audioPlayer.duration;
+                totalDurationEl.textContent = formatTime(audioPlayer.duration * 1000, false);
+            }
+        });
+        audioPlayer.addEventListener('timeupdate', () => {
+            if (currentlyPlaying.li) {
+                const seekBar = currentlyPlaying.li.querySelector('.seek-bar');
+                const currentTimeEl = currentlyPlaying.li.querySelector('.current-time');
+                seekBar.value = audioPlayer.currentTime;
+                currentTimeEl.textContent = formatTime(audioPlayer.currentTime * 1000, false);
+            }
+        });
+        // シークバー操作
+        document.body.addEventListener('input', e => {
+            if (e.target.classList.contains('seek-bar') && currentlyPlaying.li) {
+                audioPlayer.currentTime = e.target.value;
+            }
+        });
+
+        // --- アイテム操作 (削除, 復元, etc.) ---
+        const confirmAction = (msg, action) => { if (confirm(msg)) action(); };
+        const downloadRecording = (base64, name) => {
+            const a = document.createElement('a');
+            a.href = base64;
+            a.download = `${name.replace(/[:/]/g, '-')}.webm`;
+            document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        };
+        function moveToTrash(id) {
+            let recordings = getFromStorage('voiceRecordings');
+            let trash = getFromStorage('voiceTrash');
+            const itemToMove = recordings.find(r => r.id === id);
+            if (itemToMove) {
+                itemToMove.deletedAt = Date.now();
+                trash.push(itemToMove);
+                saveToStorage('voiceRecordings', recordings.filter(r => r.id !== id));
+                saveToStorage('voiceTrash', trash);
+                loadAllLists();
+            }
+        }
+        function restoreFromTrash(id) {
+            let recordings = getFromStorage('voiceRecordings');
+            let trash = getFromStorage('voiceTrash');
+            const itemToRestore = trash.find(t => t.id === id);
+            if (itemToRestore) {
+                delete itemToRestore.deletedAt;
+                recordings.push(itemToRestore);
+                saveToStorage('voiceRecordings', recordings);
+                saveToStorage('voiceTrash', trash.filter(t => t.id !== id));
+                loadAllLists();
+            }
+        }
+        function deleteForever(id) {
+            saveToStorage('voiceTrash', getFromStorage('voiceTrash').filter(t => t.id !== id));
+            loadTrash();
+        }
+        emptyTrashBtn.addEventListener('click', () => confirmAction('ゴミ箱を完全に空にしますか？元に戻せません。', () => {
+            saveToStorage('voiceTrash', []);
+            loadTrash();
+        }));
+        const cleanupOldTrash = () => {
+            const thirtyDaysAgo = Date.now() - 30 * 24 * 60 * 60 * 1000;
+            saveToStorage('voiceTrash', getFromStorage('voiceTrash').filter(item => item.deletedAt > thirtyDaysAgo));
+        };
+
+        // --- 編集機能 (wavesurfer.js & Web Audio API) ---
+        function openEditor(item) {
+            editingRecordingId = item.id;
+            editorModal.classList.add('visible');
+
+            if (wavesurfer) wavesurfer.destroy();
+            wavesurfer = WaveSurfer.create({
+                container: editorWaveformEl,
+                waveColor: getComputedStyle(document.documentElement).getPropertyValue('--disabled-color'),
+                progressColor: getComputedStyle(document.documentElement).getPropertyValue('--primary-color'),
+                cursorColor: getComputedStyle(document.documentElement).getPropertyValue('--primary-color'),
+                barWidth: 3, barRadius: 3, barGap: 2,
+                plugins: [ WaveSurfer.regions.create({
+                    regionsMinLength: 0.1,
+                    dragSelection: { slop: 5 },
+                    color: getComputedStyle(document.documentElement).getPropertyValue('--region-bg-color')
+                })]
+            });
+            wavesurfer.load(item.data);
+            wavesurfer.on('ready', () => {
+                wavesurfer.clearRegions();
+                wavesurfer.addRegion({ start: 0, end: wavesurfer.getDuration(), color: getComputedStyle(document.documentElement).getPropertyValue('--region-bg-color') });
+            });
+        }
+        function closeEditor() {
+            if (wavesurfer) wavesurfer.destroy();
+            wavesurfer = null;
+            editingRecordingId = null;
+            editorModal.classList.remove('visible');
+        }
+        editorCancelBtn.addEventListener('click', closeEditor);
+        editorPreviewBtn.addEventListener('click', () => {
+            const regions = Object.values(wavesurfer.regions.list);
+            if (regions[0]) regions[0].play();
+        });
+        editorSaveBtn.addEventListener('click', async () => {
+            const region = Object.values(wavesurfer.regions.list)[0];
+            if (!region) {
+                alert('トリミングする範囲を選択してください。');
+                return;
+            }
+            
+            const originalRecording = getFromStorage('voiceRecordings').find(r => r.id === editingRecordingId);
+            if (!originalRecording) return;
+
+            try {
+                // Base64からArrayBufferへデコード
+                const response = await fetch(originalRecording.data);
+                const arrayBuffer = await response.arrayBuffer();
+                const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                const originalBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+                
+                // トリミング範囲を計算
+                const startOffset = Math.floor(region.start * originalBuffer.sampleRate);
+                const endOffset = Math.floor(region.end * originalBuffer.sampleRate);
+                const newDuration = region.end - region.start;
+                const frameCount = endOffset - startOffset;
+
+                // 新しいAudioBufferを作成
+                const newBuffer = audioCtx.createBuffer(originalBuffer.numberOfChannels, frameCount, originalBuffer.sampleRate);
+
+                // データをコピー
+                for (let i = 0; i < originalBuffer.numberOfChannels; i++) {
+                    const channelData = originalBuffer.getChannelData(i);
+                    const newChannelData = newBuffer.getChannelData(i);
+                    newChannelData.set(channelData.subarray(startOffset, endOffset));
+                }
+
+                // AudioBufferをWAV Blobにエンコード
+                const wavBlob = audioBufferToWav(newBuffer);
+
+                // BlobをBase64に変換して保存
+                const reader = new FileReader();
+                reader.onloadend = () => {
+                    const recordings = getFromStorage('voiceRecordings');
+                    const index = recordings.findIndex(r => r.id === editingRecordingId);
+                    if (index !== -1) {
+                        recordings[index].data = reader.result;
+                        recordings[index].duration = formatTime(newDuration * 1000);
+                        saveToStorage('voiceRecordings', recordings);
+                        loadRecordings();
+                        closeEditor();
+                    }
+                };
+                reader.readAsDataURL(wavBlob);
+
+            } catch (error) {
+                console.error("編集処理に失敗:", error);
+                alert("編集処理に失敗しました。");
+            }
+        });
+
+        // AudioBuffer -> WAVエンコード関数
+        function audioBufferToWav(buffer) { /* ... (長いので下部に定義) ... */ }
+
+        // --- UIと初期化 ---
+        menuToggle.addEventListener('click', () => sidebar.classList.toggle('collapsed'));
+        navItems.forEach(item => {
+            item.addEventListener('click', e => {
+                e.preventDefault();
+                navItems.forEach(i => i.classList.remove('active'));
+                item.classList.add('active');
+                views.forEach(view => {
+                    view.classList.remove('active');
+                    if (view.id === item.dataset.view) view.classList.add('active');
+                });
+            });
+        });
+        themeToggle.addEventListener('change', () => {
+            const theme = themeToggle.checked ? 'dark' : 'light';
+            document.documentElement.setAttribute('data-theme', theme);
+            localStorage.setItem('theme', theme);
+        });
+        function loadTheme() {
+            const theme = localStorage.getItem('theme');
+            if (theme === 'dark') {
+                document.documentElement.setAttribute('data-theme', 'dark');
+                themeToggle.checked = true;
+            }
+        }
+        const resizeCanvas = () => {
+            const parentWidth = canvas.parentElement.clientWidth;
+            canvas.width = parentWidth; canvas.height = 150;
+            clearCanvas(canvasCtx, canvas);
+        };
+
+        function init() {
+            loadAllLists();
+            cleanupOldTrash();
+            loadTheme();
+            resizeCanvas();
+            window.addEventListener('resize', resizeCanvas);
+        }
+        init();
+        
+        // --- audioBufferToWav 関数の詳細な実装 ---
+        function audioBufferToWav(aBuffer) {
+            let numOfChan = aBuffer.numberOfChannels,
+                btwLength = aBuffer.length * numOfChan * 2 + 44,
+                btwArrBuff = new ArrayBuffer(btwLength),
+                btwView = new DataView(btwArrBuff),
+                btwChnls = [],
+                btwIndex,
+                btwSample,
+                btwOffset = 0,
+                btwPos = 0;
+            setUint32(0x46464952); // "RIFF"
+            setUint32(btwLength - 8); // file length - 8
+            setUint32(0x45564157); // "WAVE"
+            setUint32(0x20746d66); // "fmt " chunk
+            setUint32(16); // length = 16
+            setUint16(1); // PCM (uncompressed)
+            setUint16(numOfChan);
+            setUint32(aBuffer.sampleRate);
+            setUint32(aBuffer.sampleRate * 2 * numOfChan); // avg. bytes/sec
+            setUint16(numOfChan * 2); // block-align
+            setUint16(16); // 16-bit
+            setUint32(0x61746164); // "data" - chunk
+            setUint32(btwLength - btwPos - 4); // chunk length
+
+            for (btwIndex = 0; btwIndex < aBuffer.numberOfChannels; btwIndex++)
+                btwChnls.push(aBuffer.getChannelData(btwIndex));
+
+            while (btwPos < btwLength) {
+                for (btwIndex = 0; btwIndex < numOfChan; btwIndex++) {
+                    btwSample = Math.max(-1, Math.min(1, btwChnls[btwIndex][btwOffset]));
+                    btwSample = (0.5 + btwSample < 0 ? btwSample * 32768 : btwSample * 32767) | 0;
+                    btwView.setInt16(btwPos, btwSample, true);
+                    btwPos += 2;
+                }
+                btwOffset++;
+            }
+            return new Blob([btwView], { type: "audio/wav" });
+
+            function setUint16(data) { btwView.setUint16(btwPos, data, true); btwPos += 2; }
+            function setUint32(data) { btwView.setUint32(btwPos, data, true); btwPos += 4; }
+        }
+    });
+    </script>
+</body>
+</html>
